@@ -88,6 +88,7 @@ allocproc(void)
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
+  p->priority = 5;
 
   release(&ptable.lock);
 
@@ -214,6 +215,7 @@ fork(void)
 
   acquire(&ptable.lock);
 
+  np->priority = curproc->priority;
   np->state = RUNNABLE;
 
   release(&ptable.lock);
@@ -533,6 +535,7 @@ procdump(void)
   }
 }
 
+
 int
 setnice(int pid, int nice)
 {
@@ -542,9 +545,15 @@ setnice(int pid, int nice)
     struct proc *p;
     acquire(&ptable.lock);
 
-    /* ******************** */
-    /* * WRITE YOUR CODE    */
-    /* ******************** */
+    for (p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    {
+	    if (p->state != UNUSED && p->pid == pid)
+	    {
+		    p->priority = nice;
+		    release(&ptable.lock);
+		    return 0;
+	    }
+    }
 
     release(&ptable.lock);
     return -1;
@@ -554,11 +563,18 @@ int
 getnice(int pid)
 {
     struct proc *p;
+    int		nice;
     acquire(&ptable.lock);
-    
-    /* ******************** */
-    /* * WRITE YOUR CODE    */
-    /* ******************** */
+
+    for (p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    {
+   	 if (p->state != UNUSED && p->pid == pid)
+	 {
+		 nice = p->priority;
+		 release(&ptable.lock);
+		 return nice;
+	 }
+    }
 
     release(&ptable.lock);
     return -1;
@@ -567,14 +583,67 @@ getnice(int pid)
 void
 ps(void)
 {
-    struct proc *p;
-    acquire(&ptable.lock);
-    cprintf("name\tpid\tppid\tmem\tprio\tstate\n");
+  struct proc *p;
+  struct {
+    char		name[16];
+    int			pid;
+    int			ppid;
+    uint		sz;
+    int			priority;
+    enum procstate	state;
+  }	rows[NPROC];
 
-    /* ******************** */
-    /* * WRITE YOUR CODE    */
-    /* ******************** */
+  int	count = 0;
+  int	i;
+  char	*state;
 
-    release(&ptable.lock);
-    return;
+  acquire(&ptable.lock);
+  cprintf("name\tpid\tppid\tmem\tprio\tstate\n");
+
+  for (p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+  {
+	  if (p->state == UNUSED)
+		  continue;
+	  
+	  safestrcpy(rows[count].name, p->name, sizeof(rows[count].name));
+	  rows[count].pid = p->pid;
+	  if (p->parent != 0)
+		  rows[count].ppid = p->parent->pid;
+	  else
+		  rows[count].ppid = -1;
+	  rows[count].sz = p->sz;
+	  rows[count].priority = p->priority;
+	  rows[count].state = p->state;
+	  count++;
+  }
+
+  release(&ptable.lock);
+
+  for (i = 0; i < count; i++)
+  {
+	  switch(rows[i].state)
+	  {
+		  case EMBRYO:
+			  state = "EMBRYO";
+			  break;
+		  case SLEEPING:
+			  state = "SLEEPING";
+			  break;
+		  case RUNNABLE:
+			  state = "RUNNABLE";
+			  break;
+		  case RUNNING:
+			  state = "RUNNING";
+			  break;
+		  case ZOMBIE:
+			  state = "ZOMBIE";
+			  break;
+		  default:
+			  continue;
+	  }
+
+	  cprintf("%s\t%d\t%d\t%d\t%d\t%s\n", rows[i].name, rows[i].pid,
+			  rows[i].ppid, rows[i].sz, rows[i].priority,
+			  state);
+  }
 }
