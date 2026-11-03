@@ -431,7 +431,7 @@ scheduler(void)
 	    c->proc = p;
 	    switchuvm(p);
 	    p->state = RUNNING;
-      p->resched = 0;	//
+	    p->resched = 0;	//
 	    
 	    swtch(&(c->scheduler), p->context);
 	    switchkvm();
@@ -643,14 +643,14 @@ setnice(int pid, int nice)
       {
 	      rq_remove(p);
 	      rq_insert(p);
-        check_preempt(p);
+	      check_preempt(p);
       }
       else if (p->state == RUNNING)
       {
 	      if (ptable.rq_head && prio_higher(ptable.rq_head, p))
 		      p->resched = 1;
       }
-      
+
       release(&ptable.lock);
       return 0;
     }
