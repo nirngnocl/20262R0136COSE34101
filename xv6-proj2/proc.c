@@ -10,6 +10,7 @@
 struct {
   struct spinlock lock;
   struct proc proc[NPROC];
+  struct proc *rq_head;
 } ptable;
 
 static struct proc *initproc;
@@ -19,6 +20,52 @@ extern void forkret(void);
 extern void trapret(void);
 
 static void wakeup1(void *chan);
+
+
+static int		prio_higher(struct proc *a, struct proc *b)
+{
+	if (a->priority != b->priority)
+		return a->priority < b->priority;
+	return a->pid > b->pid;
+}
+
+static void		rq_insert(struct proc *p)
+{
+	struct proc	**pp;
+	
+	if (!holding(&ptable.lock))
+		panic("rq_insert");
+
+	pp = &ptable.rq_head;
+	
+	while (*pp && !prio_higher(p, *pp))
+		pp = &(*pp)->rq_next;
+
+	p->rq_next = *pp;
+	*pp = p;
+}
+
+static struct proc*	rq_pop(void)
+{
+	struct proc	*p = ptable.rq_head;
+	
+	if (p)
+	{
+		ptable.rq_head = p->rq_next;
+		p->rq_next = 0;
+	}
+
+	return p;
+}
+
+static void		make_runnable(struct proc *p)
+{
+	if (p->state == RUNNABLE)
+		panic("make_runnable");
+	p->state = RUNNABLE;
+	rq_insert(p);
+}
+
 
 void
 pinit(void)
@@ -150,7 +197,7 @@ userinit(void)
   // because the assignment might not be atomic.
   acquire(&ptable.lock);
 
-  p->state = RUNNABLE;
+  make_runnable(p);	//
 
   release(&ptable.lock);
 }
@@ -222,7 +269,7 @@ fork(void)
 
   acquire(&ptable.lock);
 
-  np->state = RUNNABLE;
+  make_runnable(np);	//
 
   release(&ptable.lock);
 
@@ -340,23 +387,17 @@ scheduler(void)
 
     // Loop over process table looking for process to run.
     acquire(&ptable.lock);
-    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
-      if(p->state != RUNNABLE)
-        continue;
 
-      // Switch to chosen process.  It is the process's job
-      // to release ptable.lock and then reacquire it
-      // before jumping back to us.
-      c->proc = p;
-      switchuvm(p);
-      p->state = RUNNING;
-
-      swtch(&(c->scheduler), p->context);
-      switchkvm();
-
-      // Process is done running for now.
-      // It should have changed its p->state before coming back.
-      c->proc = 0;
+    if ((p = rq_pop()) != 0)
+    {
+	    c->proc = p;
+	    switchuvm(p);
+	    p->state = RUNNING;
+	    
+	    swtch(&(c->scheduler), p->context);
+	    switchkvm();
+	    
+	    c->proc = 0;
     }
     release(&ptable.lock);
 
@@ -394,7 +435,7 @@ void
 yield(void)
 {
   acquire(&ptable.lock);  //DOC: yieldlock
-  myproc()->state = RUNNABLE;
+  make_runnable(myproc());	//
   sched();
   release(&ptable.lock);
 }
@@ -469,7 +510,7 @@ wakeup1(void *chan)
 
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
     if(p->state == SLEEPING && p->chan == chan)
-      p->state = RUNNABLE;
+      make_runnable(p);
 }
 
 // Wake up all processes sleeping on chan.
@@ -495,7 +536,7 @@ kill(int pid)
       p->killed = 1;
       // Wake process from sleep if necessary.
       if(p->state == SLEEPING)
-        p->state = RUNNABLE;
+        make_runnable(p);
       release(&ptable.lock);
       return 0;
     }
