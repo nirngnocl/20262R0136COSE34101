@@ -45,6 +45,22 @@ static void		rq_insert(struct proc *p)
 	*pp = p;
 }
 
+static void		rq_remove(struct proc *p)
+{
+	struct proc	**pp;
+	
+	for (pp = &ptable.rq_head; *pp; pp = &(*pp)->rq_next)
+	{
+		if (*pp == p)
+		{
+			*pp = p->rq_next;
+			p->rq_next = 0;
+			return ;
+		}
+	}
+	panic("rq_remove");
+}
+
 static struct proc*	rq_pop(void)
 {
 	struct proc	*p = ptable.rq_head;
@@ -593,6 +609,12 @@ setnice(int pid, int nice)
   for( p = ptable.proc; p < &ptable.proc[NPROC]; p++){
     if(p->pid==pid){
       p->priority = nice;
+      
+      if (p->state == RUNNABLE)
+      {
+	      rq_remove(p);
+	      rq_insert(p);
+      }
       release(&ptable.lock);
       return 0;
     }
