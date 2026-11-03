@@ -43,6 +43,8 @@ trap(struct trapframe *tf)
     syscall();
     if(myproc()->killed)
       exit();
+    if (myproc()->resched)	//
+	    yield();
     return;
   }
 

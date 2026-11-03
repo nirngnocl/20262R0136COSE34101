@@ -82,6 +82,27 @@ static void		make_runnable(struct proc *p)
 	rq_insert(p);
 }
 
+static void		check_preempt(struct proc *p)
+{
+	struct proc	*target = 0, *rp;
+	int		i;
+
+	for (i = 0; i < ncpu; i++)
+	{
+		rp = cpus[i].proc;
+		
+		if (rp == 0)
+			return ;
+		if (rp->state != RUNNING)
+			continue ;
+		if (target == 0 || prio_higher(target, rp))
+			target = rp;
+	}
+
+	if (target && prio_higher(p, target))
+		target->resched = 1;
+}
+
 
 void
 pinit(void)
@@ -286,6 +307,7 @@ fork(void)
   acquire(&ptable.lock);
 
   make_runnable(np);	//
+  check_preempt(np);	//
 
   release(&ptable.lock);
 
@@ -409,6 +431,7 @@ scheduler(void)
 	    c->proc = p;
 	    switchuvm(p);
 	    p->state = RUNNING;
+      p->resched = 0;	//
 	    
 	    swtch(&(c->scheduler), p->context);
 	    switchkvm();
@@ -526,7 +549,10 @@ wakeup1(void *chan)
 
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
     if(p->state == SLEEPING && p->chan == chan)
-      make_runnable(p);
+    {
+	    make_runnable(p);
+	    check_preempt(p);
+    }
 }
 
 // Wake up all processes sleeping on chan.
@@ -552,7 +578,10 @@ kill(int pid)
       p->killed = 1;
       // Wake process from sleep if necessary.
       if(p->state == SLEEPING)
-        make_runnable(p);
+      {
+	      make_runnable(p);	//
+	      check_preempt(p);	//
+      }
       release(&ptable.lock);
       return 0;
     }
@@ -614,7 +643,14 @@ setnice(int pid, int nice)
       {
 	      rq_remove(p);
 	      rq_insert(p);
+        check_preempt(p);
       }
+      else if (p->state == RUNNING)
+      {
+	      if (ptable.rq_head && prio_higher(ptable.rq_head, p))
+		      p->resched = 1;
+      }
+      
       release(&ptable.lock);
       return 0;
     }
