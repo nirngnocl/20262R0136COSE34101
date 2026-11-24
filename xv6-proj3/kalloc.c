@@ -66,24 +66,10 @@ freerange(void *vstart, void *vend)
 void
 kfree(char *v)
 {
-  struct run *r;
-
-  if((uint)v % PGSIZE || v < end || V2P(v) >= PHYSTOP)
+  if ((uint)v % PGSIZE || v < end || V2P(v) >= PHYSTOP)
     panic("kfree");
 
-  // Fill with junk to catch dangling refs.
-  memset(v, 1, PGSIZE);
-
-  if(kmem.use_lock)
-    acquire(&kmem.lock);
-  r = (struct run*)v;
-  r->next = kmem.freelist;
-  kmem.freelist = r;
-
-  pmem.num_free_pages++;
-
-  if(kmem.use_lock)
-    release(&kmem.lock);
+  dec_refcount(V2P(v));
 }
 
 // Allocate one 4096-byte page of physical memory.
@@ -92,18 +78,24 @@ kfree(char *v)
 char*
 kalloc(void)
 {
-  struct run *r;
+  struct run  *r;
 
-  if(kmem.use_lock)
+  if (kmem.use_lock)
     acquire(&kmem.lock);
+
   r = kmem.freelist;
-  if(r)
+
+  if (r)
+  {
     kmem.freelist = r->next;
+    pmem.num_free_pages--;
+  }
 
-  pmem.num_free_pages--;
-
-  if(kmem.use_lock)
+  if (kmem.use_lock)
     release(&kmem.lock);
+
+  if (r)
+    inc_refcount(V2P((char*)r));
   return (char*)r;
 }
 
