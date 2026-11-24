@@ -116,17 +116,64 @@ freemem(void)
 uint
 get_refcount(uint pa)
 {
-  return 0;
+  uint  count;
+
+  if (pa >= PHYSTOP)
+    panic("get_refcount");
+
+  if (kmem.use_lock)
+    acquire(&kmem.lock);
+
+  count = pmem.refcount[pa >> PGSHIFT];
+
+  if (kmem.use_lock)
+    release(&kmem.lock);
+
+  return count;
 }
 
 void
 inc_refcount(uint pa)
 {
-  return;
+  if (pa >= PHYSTOP)
+    panic("inc_refcount");
+
+  if (kmem.use_lock)
+    acquire(&kmem.lock);
+
+  pmem.refcount[pa >> PGSHIFT]++;
+
+  if (kmem.use_lock)
+    release(&kmem.lock);
 }
 
-void  
+void
 dec_refcount(uint pa)
 {
-  return;
+  struct run  *r;
+
+  if (pa % PGSIZE || pa < V2P(end) || pa >= PHYSTOP)
+    panic("dec_refcount");
+
+  if (kmem.use_lock)
+    acquire(&kmem.lock);
+
+
+  if (pmem.refcount[pa >> PGSHIFT] > 0)
+    pmem.refcount[pa >> PGSHIFT]--;
+
+  if (pmem.refcount[pa >> PGSHIFT] == 0)
+  {
+    memset(P2V(pa), 1, PGSIZE);
+
+    r = (struct run*)P2V(pa);
+    r->next = kmem.freelist;
+    kmem.freelist = r;
+
+    pmem.num_free_pages++;
+  }
+
+
+  if(kmem.use_lock)
+    release(&kmem.lock);
 }
