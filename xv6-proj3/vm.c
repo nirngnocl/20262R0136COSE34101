@@ -388,13 +388,50 @@ copyout(pde_t *pgdir, uint va, void *p, uint len)
 void
 page_fault(void)
 {
-  uint va = rcr2();
+  uint        va = rcr2();
+  struct proc *curproc = myproc();
+  pte_t       *pte;
+  uint        pa, flags, refcount;
+  char        *mem;
+
   if(va < 0) {
     panic("Invalid access");
     return;
   }
-  
-  return;
+
+  if (curproc == 0)
+    panic("page_fault: process doesn't exist");
+
+  if(va >= KERNBASE
+     || (pte = walkpgdir(curproc->pgdir, (void*)va, 0)) == 0
+     || (*pte & PTE_P) == 0
+     || (*pte & PTE_W) != 0)
+  {
+    curproc->killed = 1;
+    return ;
+  }
+
+  pa = PTE_ADDR(*pte);
+  flags = PTE_FLAGS(*pte);
+  refcount = get_refcount(pa);
+
+  if (refcount > 1)
+  {
+    if ((mem = kalloc()) == 0)
+    {
+      curproc->killed = 1;
+      return ;
+    }
+    memmove(mem, (char*)P2V(pa), PGSIZE);
+    *pte = V2P(mem) | flags | PTE_W;
+    dec_refcount(pa);
+  }
+  else if (refcount == 1)
+    *pte |= PTE_W;
+  else
+    panic("page_fault");
+
+  lcr3(V2P(curproc->pgdir));
 }
 
 //PAGEBREAK!
