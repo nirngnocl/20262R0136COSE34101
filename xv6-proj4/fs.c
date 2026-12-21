@@ -408,6 +408,15 @@ bmap(struct inode *ip, uint bn)
     return indirect_addr(ip->dev, addr, bn);
   }
 
+  bn -= NINDIRECT;
+
+  if (bn < NDOUBLEINDIRECT)
+  {
+    addr = inode_addr(ip, NDIRECT+1);
+    addr = indirect_addr(ip->dev, addr, bn / NINDIRECT);
+    return indirect_addr(ip->dev, addr, bn % NINDIRECT);
+  }
+
   panic("bmap: out of range");
 }
 
