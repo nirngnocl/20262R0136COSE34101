@@ -374,11 +374,28 @@ static uint inode_addr(struct inode *ip, uint slot)
   return ip->addrs[slot];
 }
 
+static uint indirect_addr(uint dev, uint block, uint index)
+{
+  struct buf  *bp;
+  uint        *a, addr;
+
+  bp = bread(dev, block);
+  a = (uint *)bp->data;
+
+  if ((addr = a[index]) == 0)
+  {
+    a[index] = addr = balloc(dev);
+    log_write(bp);
+  }
+
+  brelse(bp);
+  return addr;
+}
+
 static uint
 bmap(struct inode *ip, uint bn)
 {
-  uint addr, *a;
-  struct buf *bp;
+  uint addr;
 
   if (bn < NDIRECT)
     return inode_addr(ip, bn);
@@ -388,14 +405,7 @@ bmap(struct inode *ip, uint bn)
   if (bn < NINDIRECT)
   {
     addr = inode_addr(ip, NDIRECT);
-    bp = bread(ip->dev, addr);
-    a = (uint*)bp->data;
-    if((addr = a[bn]) == 0){
-      a[bn] = addr = balloc(ip->dev);
-      log_write(bp);
-    }
-    brelse(bp);
-    return addr;
+    return indirect_addr(ip->dev, addr, bn);
   }
 
   panic("bmap: out of range");
